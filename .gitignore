@@ -1,0 +1,6 @@
+/target/
+/build/
+/*.s
+__pycache__/
+*.pyc
+.DS_Store

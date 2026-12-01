@@ -1,0 +1,9 @@
+[package]
+name = "wat2rv"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "A small WAT to RV32IM compiler with software floating point"
+
+[dependencies]
+wast = "=263.0.0"
