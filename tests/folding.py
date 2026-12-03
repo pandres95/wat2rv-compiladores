@@ -262,7 +262,7 @@ def main():
         parser.error(f'compiler not found: {compiler}; build the Rust binary first')
     for tool in ('riscv-none-elf-gcc', 'riscv-none-elf-objdump', 'spike'):
         if not shutil.which(tool):
-            parser.error(f'{tool} is unavailable; run inside wasm-float-rv32:toolchain')
+            parser.error(f'{tool} is unavailable; run inside wat2rv-toolchain:local (see README)')
     if not args.pk.is_file():
         parser.error(f'pk not found: {args.pk}')
     output = args.output_dir.resolve() if args.output_dir else Path(tempfile.mkdtemp(prefix='wat2rv-folding-'))

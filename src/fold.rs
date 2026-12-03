@@ -12,6 +12,8 @@
 
 use crate::model::{CompareOp, FpBinOp, FpUnaryOp, Instr, Module, Node, Op};
 
+/// The NaN the soft-float runtime (libgcc on RISC-V) returns, so a folded
+/// NaN has the same bits as the call it replaces.
 const CANONICAL_NAN: u32 = 0x7fc0_0000;
 
 /// Replace contiguous constant producers of pure f32 operations in place.

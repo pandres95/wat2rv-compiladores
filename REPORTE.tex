@@ -1,0 +1,195 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-nodecimaldot]{babel}
+\usepackage{lmodern,microtype}
+\usepackage[margin=24mm]{geometry}
+\usepackage{amsmath,booktabs,tabularx}
+\usepackage{xcolor}
+\usepackage{hyperref}
+
+\definecolor{ink}{HTML}{172337}
+\definecolor{teal}{HTML}{14665E}
+\definecolor{paperblue}{HTML}{EDF4F7}
+\hypersetup{
+  colorlinks=true, linkcolor=teal, citecolor=teal, urlcolor=teal,
+  pdftitle={Punto flotante sin hardware de punto flotante},
+  pdfauthor={Pablo Andrés Dorado Suárez}
+}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt plus 1pt}
+\setlength{\emergencystretch}{2em}
+\renewcommand{\abstractname}{Resumen}
+\renewcommand{\refname}{Referencias}
+
+\begin{document}
+
+\noindent{\small\bfseries\color{teal} COMPILADORES \enspace/\enspace PROYECTO FINAL \enspace/\enspace 2026-2}
+
+\vspace{0.65em}
+{\Huge\bfseries\color{ink} Punto flotante sin hardware\\[0.15em] de punto flotante\par}
+\vspace{0.45em}
+{\large De WebAssembly a RV32IM con plegado de constantes\par}
+\vspace{0.7em}
+{\bfseries Pablo Andrés Dorado Suárez}\quad
+\emph{Universidad Nacional de Colombia, Bogotá}
+
+\vspace{0.8em}
+\colorbox{paperblue}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{%
+\small\textbf{Resumen.}
+Los dispositivos de IoT pueden procesar lecturas de sensores en punto flotante aunque su microcontrolador solo tenga instrucciones de aritmética entera. En ese caso, una multiplicación puede convertirse en una llamada a una biblioteca. Estudiamos qué llamadas se pueden evitar al calcular expresiones constantes en \texttt{wat2rv}, un compilador en Rust de un subconjunto de WebAssembly Text a RV32IM. En los casos probados, el ensamblador contiene 197 instrucciones de llamada a \texttt{libgcc} sin plegado y 6 con plegado. Los 212 pares de ejecuciones en Spike devolvieron los mismos 32 bits en ambos modos.
+}}
+
+\section{Punto flotante en dispositivos IoT}
+
+Un nodo de Internet de las cosas (IoT) puede medir magnitudes continuas como la temperatura o el voltaje. Tras digitalizar la señal, el programa puede usar punto flotante para expresar la lectura en unidades físicas, calibrarla o filtrarla. Por ejemplo, el controlador del sensor interno de temperatura de la ESP32-C6 entrega una lectura en grados Celsius de tipo \texttt{float} \cite{espsensor}.
+
+Microcontroladores de IoT como la ESP32-C6 (RV32IMAC) y la ESP32-C3 (RV32IMC) incluyen multiplicación y división enteras (\texttt{M}) y prescinden de la extensión de punto flotante (\texttt{F}) \cite{espc6,espc3,riscv}. En diseños de bajo costo, omitir la unidad de punto flotante puede ahorrar área de hardware a cambio de realizar esos cálculos por software \cite{tinyfpu}.
+
+Elegimos \textbf{RV32IM} para reproducir esa restricción en Spike. Los 32 bits de un valor \texttt{f32} se pueden transportar en un registro entero. Cuando WebAssembly pide multiplicar dos de esos valores con \texttt{f32.mul}, \texttt{wat2rv} puede llamar a \texttt{\_\_mulsf3}, una rutina de \texttt{libgcc} que calcula el producto con instrucciones enteras \cite{wasm,gcc}.
+
+Supongamos que un programa suma a una lectura \(x\) la corrección \(1.5 \times 2.25\). La suma debe esperar a que llegue la lectura. El producto siempre da \(3.375\). Si el compilador calcula ese producto antes, el código carga \(3.375\) y llama a la biblioteca solo para sumar. Esta técnica se llama \emph{plegado de constantes}.
+
+\subsection{Antecedente y pregunta del proyecto}
+
+Binaryen ya aplica esta técnica al optimizar WebAssembly \cite{binaryen}. Lo comprobamos con \texttt{constants()}, una función de nuestros ejemplos que calcula \((1.5 \times 2.25) + 0.5\). Al ensamblar el ejemplo con WABT 1.0.32 y aplicar \texttt{wasm-opt --precompute} de Binaryen 116, el cuerpo de esa función se reduce a \texttt{f32.const 3.875}.
+
+En \texttt{wat2rv} aplicamos el plegado antes de generar las llamadas a \texttt{libgcc}. Compilamos los mismos programas con el pase activado y desactivado para ver qué llamadas desaparecen del ensamblador RV32IM, cuántas instrucciones se ejecutan en Spike y si se conservan los bits del resultado. La comparación de variantes también se emplea para estudiar optimizaciones de WebAssembly \cite{liu}.
+
+\newpage
+\section{Diseño del compilador}
+
+\texttt{wat2rv} recibe WAT, la forma textual de WebAssembly. Primero lee y valida el programa. En ese punto ya conoce los tipos de los operandos y aún puede identificar una multiplicación como \texttt{f32.mul}. Allí aplica el plegado, antes del \emph{lowering}. Esta fase convierte la pila de operandos y los bloques de WebAssembly en una representación intermedia (IR) con temporales y saltos.
+
+\begin{tabularx}{\linewidth}{@{}p{0.27\linewidth}X@{}}
+\toprule
+\textbf{Fase} & \textbf{Transformación} \\
+\midrule
+Frontend & \texttt{wast} reconoce tokens y sintaxis \cite{wast}. La adaptación conserva ubicaciones y normaliza las formas plana y parentizada. \\
+Verificación & Registra firmas, resuelve nombres a índices y comprueba la pila de tipos, los resultados de bloque y los saltos. \\
+Optimización & \texttt{--fold} reescribe las expresiones constantes del árbol validado. \\
+Lowering & Convierte los valores de la pila de operandos en temporales y el control estructurado en etiquetas y saltos. La IR conserva las operaciones \texttt{f32}. \\
+Emisión & Dispone locales y temporales en un marco de pila. Selecciona instrucciones enteras o invoca las rutinas de \texttt{libgcc}. \\
+\bottomrule
+\end{tabularx}
+
+Un \texttt{f32.mul} toma dos temporales en la IR. Al emitir RV32IM, el compilador carga sus palabras de 32 bits en \texttt{a0} y \texttt{a1}, llama a \texttt{\_\_mulsf3} y guarda la respuesta de \texttt{a0}. El marco se alinea a 16 bytes según la ABI \texttt{ilp32} \cite{psabi,gcc}. Las comparaciones convierten la respuesta de la rutina en un \texttt{i32} de valor cero o uno. Para \texttt{neg} y \texttt{abs}, el emisor modifica el bit de signo con instrucciones enteras.
+
+\section{Cómo se pliega una expresión}
+
+En WAT, \texttt{f32.const} pone un número en la pila de operandos. Dos constantes seguidas de \texttt{f32.mul} ponen dos números en la pila y luego los sustituyen por su producto. Una sola instrucción \texttt{f32.const} puede dejar directamente ese mismo producto.
+
+\begin{center}
+\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Antes del pase} & \textbf{Después del pase} \\
+\midrule
+\texttt{f32.const 1.5}  & \texttt{f32.const 3.375} \\
+\texttt{f32.const 2.25} & \\
+\texttt{f32.mul}        & \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+El pase recorre las instrucciones de cada bloque. Cuando encuentra una operación que admite plegado, revisa las instrucciones que ya procesó. Si al final están los literales que necesita la operación, cambia esos literales y la operación por el resultado. En \texttt{constants()}, el producto \(3.375\) queda disponible para plegar la suma con \(0.5\). En \texttt{partial(x)}, la suma queda en el programa porque uno de sus operandos es el parámetro \(x\). Cada rama de un condicional se recorre por separado.
+
+\newpage
+\subsection{Qué debe conservar el cálculo}
+
+La constante debe producir el mismo valor que la operación reemplazada. Por eso el pase mantiene el orden de los operandos y el tipo del resultado. Una multiplicación produce \texttt{f32.const}. Una comparación como \texttt{f32.lt} produce \texttt{i32.const} con valor 0 o 1.
+
+\textbf{Redondeo.} Cada operación debe redondearse a \texttt{f32} antes de usar su resultado en la siguiente. Por ejemplo, \(16\,777\,217\) queda justo entre dos números representables en \texttt{f32}, \(16\,777\,216\) y \(16\,777\,218\). Al calcular \((16\,777\,216 + 1) - 16\,777\,216\), la regla de desempate de WebAssembly hace que la primera suma se redondee a \(16\,777\,216\). La resta da cero. Si se conservara el 1 con mayor precisión hasta hacer la resta, el resultado sería 1 \cite{goldberg,wasm,rustfloat}.
+
+\textbf{Resultados especiales.} Una operación como \(0.0 / 0.0\) devuelve NaN (\emph{not a number}). WebAssembly permite que ciertos resultados NaN tengan diferentes representaciones en bits \cite{wasm}. Como aquí comparamos los 32 bits del resultado, el pase usa \texttt{0x7fc00000} para los NaN producidos por aritmética. Es el patrón que devuelve la versión de \texttt{libgcc} usada en las pruebas. Operaciones como \texttt{neg} y \texttt{abs} solo actúan sobre el bit de signo y conservan los demás bits, incluso cuando el operando es un NaN.
+
+\section{Evaluación}
+
+Compilamos y ejecutamos cada caso con y sin \texttt{--fold}. \texttt{tests/folding.py} comprueba que ambas versiones devuelvan los mismos 32 bits y que coincidan con los valores esperados de las pruebas. En 176 casos también compara con una invocación directa a \texttt{libgcc}, sin pasar por el compilador del proyecto. \texttt{tests/parity.py} compara Rust con el prototipo Python e inspecciona los ejecutables enlazados para detectar instrucciones de punto flotante. Usamos Rust 1.98.0, xPack GCC 15.2.0, su \texttt{libgcc} para RV32IM/ILP32 y Spike 1.1.1-dev.
+
+Para saber qué llamadas elimina el compilador, contamos las instrucciones \texttt{call} a \texttt{libgcc} en el ensamblador. También medimos cuántas instrucciones se completan al ejecutar los ejemplos en Spike. El programa de prueba lee el contador \texttt{instret} justo antes y después de invocar la función. La diferencia incluye la llamada desde C y el código que se ejecuta hasta regresar.
+
+\begin{tabularx}{\linewidth}{@{}Xr@{}}
+\toprule
+\textbf{Verificación} & \textbf{Resultado} \\
+\midrule
+Pruebas unitarias de Rust & 38 de 38 aprobadas \\
+Comparaciones Rust--Python en Spike & 1\,039 de 1\,039 coincidencias \\
+Pares \texttt{--no-fold} / \texttt{--fold} en Spike & 212 de 212 coincidencias \\
+Comparaciones directas con \texttt{libgcc} & 176 de 176 coincidencias \\
+Llamadas a \texttt{libgcc} en el ensamblador & 197 sin plegado, 6 con plegado \\
+\bottomrule
+\end{tabularx}
+
+\begin{center}
+\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Ejemplo} & \textbf{Bits en ambos modos} &
+\textbf{Llamadas emitidas} & \textbf{\texttt{instret}} \\
+\midrule
+\texttt{constants()} & \texttt{0x40780000} & \(2\rightarrow0\) & \(168\rightarrow20\) \\
+\texttt{partial(2.0)} & \texttt{0x40ac0000} & \(2\rightarrow1\) & \(153\rightarrow66\) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Las flechas muestran el cambio de \texttt{--no-fold} a \texttt{--fold}. En \texttt{constants()} desaparecen tanto la llamada para multiplicar como la llamada para sumar. En \texttt{partial(2.0)} queda la suma que usa el parámetro. Los valores de \texttt{instret} son conteos de instrucciones retiradas para esas dos ejecuciones de la demostración.
+
+\newpage
+\section{Límites, reproducción y contribución}
+
+El compilador cubre un subconjunto de WAT con funciones, variables locales, tipos \texttt{i32} y \texttt{f32}, y control estructurado. El pase encuentra constantes que aparecen juntas dentro de un bloque. Un análisis como el de Wegman y Zadeck podría seguir el valor de una variable a través de asignaciones y saltos para descubrir más casos \cite{wegman}. La igualdad de bits se observó para las entradas probadas en Spike y la versión enlazada de \texttt{libgcc}. Medir tiempo y energía en un nodo IoT requiere ejecutar y medir una aplicación en el dispositivo.
+
+El \href{https://github.com/pandres95/wat2rv-compiladores}{repositorio del proyecto} incluye el compilador, los casos WAT, el Dockerfile y los comandos para reproducir la comparación. Mi contribución como único integrante reúne la definición del alcance, las decisiones de diseño y la preparación de la entrega. La exploración inicial de literatura usó Claude Opus y Consensus. OpenAI Codex asistió en el port a Rust, las pruebas, la búsqueda y verificación de fuentes primarias y la redacción del reporte. El resumen preliminar contemplaba implementar las rutinas numéricas. La versión evaluada las toma de \texttt{libgcc} y concentra el aporte en el compilador y el pase.
+
+\textbf{Reproducción de la demostración.} Los siguientes comandos se ejecutan desde la raíz del repositorio, después de construir la imagen descrita en el README.
+\begin{verbatim}
+./run.sh --no-fold examples/folding.wat constants
+./run.sh --fold    examples/folding.wat constants
+\end{verbatim}
+Los siguientes comandos reproducen la comparación con Binaryen. Requieren WABT y Binaryen en la ruta de ejecución.
+\begin{verbatim}
+mkdir -p build
+wat2wasm examples/folding.wat -o build/reference.wasm
+wasm-opt build/reference.wasm --precompute -S -o build/reference.wat
+\end{verbatim}
+
+\begin{thebibliography}{14}
+\small
+\setlength{\itemsep}{1.5pt}
+\setlength{\parsep}{0pt}
+\bibitem{espsensor} Espressif Systems.
+\href{https://docs.espressif.com/projects/esp-idf/en/stable/esp32c6/api-reference/peripherals/temp_sensor.html}{\emph{ESP-IDF Programming Guide}, sensor de temperatura de la ESP32-C6}.
+\bibitem{espc6} Espressif Systems.
+\href{https://documentation.espressif.com/esp32-c6_datasheet_en.pdf#page=37}{\emph{ESP32-C6 Series Datasheet}}, v1.6, secciones 4.1.1.1 y 4.1.1.3.
+\bibitem{espc3} Espressif Systems.
+\href{https://documentation.espressif.com/esp32-c3_datasheet_en.pdf#page=33}{\emph{ESP32-C3 Series Datasheet}}, v2.5, sección 4.1.1.1.
+\bibitem{riscv} RISC-V International.
+\emph{Unprivileged ISA Specification}. \href{https://docs.riscv.org/reference/isa/unpriv/naming.html}{Nomenclatura de la ISA}.
+\bibitem{tinyfpu} L. Bertaccini et al.
+\href{https://cris.unibo.it/handle/11585/870181}{\emph{Tiny-FPU: Low-cost floating-point support for small RISC-V MCU cores}}. IEEE ISCAS, 2021.
+\bibitem{wasm} WebAssembly Community Group.
+\emph{WebAssembly Core Specification: Numerics}. \href{https://webassembly.github.io/spec/core/exec/numerics.html}{Especificación}.
+\bibitem{gcc} GNU Compiler Collection.
+\emph{GCC Internals: Soft float library routines}. \href{https://gcc.gnu.org/onlinedocs/gccint/Soft-float-library-routines.html}{Documentación}.
+\bibitem{binaryen} WebAssembly Community Group.
+\emph{Binaryen 116, pase Precompute}. \href{https://github.com/WebAssembly/binaryen/blob/version_116/src/passes/Precompute.cpp}{Código fuente}.
+\bibitem{liu} Z. Liu, D. Xiao, Z. Li, S. Wang y W. Meng.
+\emph{Exploring Missed Optimizations in WebAssembly Optimizers}.
+ISSTA, 2023. \href{https://doi.org/10.1145/3597926.3598068}{doi:10.1145/3597926.3598068}.
+\bibitem{wast} Bytecode Alliance.
+\emph{\texttt{wast} 263.0.0}. \href{https://docs.rs/wast/263.0.0/wast/}{Documentación del crate}.
+\bibitem{psabi} RISC-V International.
+\emph{RISC-V ABIs Specification}, sección 2.1. \href{https://riscv-non-isa.github.io/riscv-elf-psabi-doc/#_integer_calling_convention}{Convención de llamadas entera}.
+\bibitem{goldberg} D. Goldberg.
+\emph{What Every Computer Scientist Should Know About Floating-Point Arithmetic}.
+ACM Computing Surveys, 23(1), 1991. \href{https://doi.org/10.1145/103162.103163}{doi:10.1145/103162.103163}.
+\bibitem{rustfloat} Rust Project.
+\emph{Primitive type \texttt{f32}}. \href{https://doc.rust-lang.org/std/primitive.f32.html}{Operaciones, redondeo y patrones NaN}.
+\bibitem{wegman} M. N. Wegman y F. K. Zadeck.
+\emph{Constant Propagation with Conditional Branches}.
+ACM TOPLAS, 13(2), 1991. \href{https://cs.brown.edu/research/pubs/techreports/reports/CS-91-22.html}{Informe de los autores}.
+\end{thebibliography}
+
+\end{document}

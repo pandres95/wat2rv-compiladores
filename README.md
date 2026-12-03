@@ -14,6 +14,35 @@ target/debug/wat2rv examples/area.wat --dump tokens,tree,symbols,ir,asm -o area.
 
 Sin `-o` ni `--dump`, el ensamblador se escribe en la salida estándar. `--fold` activa la optimización. `--no-fold` selecciona el modo predeterminado. Los diagnósticos incluyen archivo, línea, columna y fase. Un error devuelve código distinto de cero.
 
+## Organización del repositorio
+
+| Ruta | Qué encontrarás |
+|---|---|
+| [`src/`](src/) | El compilador en Rust, desde la lectura de WAT hasta la emisión de ensamblador RV32IM. |
+| [`examples/`](examples/) | Entradas WAT para probar el compilador. `area.wat` muestra el cálculo en punto flotante, `average.wat` incluye un bucle y `folding.wat` permite comparar el código con y sin plegado. Los archivos `err_*.wat` muestran los diagnósticos. |
+| [`tests/`](tests/) | Pruebas de regresión frente al prototipo Python, comparación de resultados con y sin plegado y verificación del ejecutable RISC-V. Las pruebas unitarias de Rust están junto al código en `src/`. |
+| [`runtime/`](runtime/) | El programa C que invoca una función compilada en Spike. Recibe sus argumentos y muestra los bits del resultado y el contador `instret`. |
+| [`Dockerfile`](Dockerfile) y [`run.sh`](run.sh) | El Dockerfile prepara la cadena de herramientas. `run.sh` compila un ejemplo WAT, ensambla y enlaza el resultado, lo verifica y lo ejecuta en Spike. |
+| [`wat2rv/`](wat2rv/) | El prototipo en Python que se usa como referencia en las pruebas de regresión del compilador Rust. |
+| [`Cargo.toml`](Cargo.toml) y [`Cargo.lock`](Cargo.lock) | El manifiesto del proyecto Rust y las versiones exactas de sus dependencias. |
+| [`REPORTE.pdf`](REPORTE.pdf), [`REPORTE.tex`](REPORTE.tex) y [`REPORTE.md`](REPORTE.md) | El reporte técnico, su fuente LaTeX y la versión en Markdown. Cubren la motivación, el diseño, la extensión y su evaluación. |
+| [`DEMO.md`](DEMO.md) | Guía para estudiar el código paso a paso y reproducir los ejemplos del video. |
+
+`target/` y `build/` se generan al compilar y ejecutar los ejemplos. Los archivos de ensamblador y los ejecutables RISC-V que produce `run.sh` quedan en `build/`.
+
+### Código del compilador (`src/`)
+
+Para seguir una entrada WAT hasta el ensamblador, empieza en [`compile`](src/lib.rs#L23). Ahí se ve el orden de las fases y dónde se aplica el plegado.
+
+| Archivo | Qué hace |
+|---|---|
+| [`main.rs`](src/main.rs) | Interfaz de línea de comandos. Lee el archivo WAT, interpreta opciones como `--fold` y `--dump`, llama a `compile` y presenta el resultado o el diagnóstico. |
+| [`lib.rs`](src/lib.rs) | Expone `compile`, que recibe el texto WAT y encadena las fases desde el análisis y la validación hasta la emisión del ensamblador. También recoge las vistas intermedias solicitadas con `--dump`. |
+| [`model.rs`](src/model.rs) | Define los datos que comparten las fases. Incluye el árbol de módulos, funciones y bloques, las instrucciones, los tipos de valores y los diagnósticos con su ubicación. |
+| [`frontend.rs`](src/frontend.rs) | Lee tokens y sintaxis de WAT mediante `wast` y los adapta al árbol del proyecto. Resuelve nombres a índices y comprueba los tipos de la pila, los resultados de los bloques y los saltos. |
+| [`fold.rs`](src/fold.rs) | Implementa el plegado de constantes. En el árbol validado, reemplaza operaciones con operandos `f32.const` contiguos por el resultado calculado al compilar. |
+| [`backend.rs`](src/backend.rs) | Define la representación intermedia (IR). Traduce la pila de operandos a temporales y el control estructurado a etiquetas y saltos. Luego emite ensamblador RV32IM y selecciona las llamadas a `libgcc` que requiere el cálculo de punto flotante. |
+
 ## Ensamblar y ejecutar en Spike
 
 ```sh
@@ -42,4 +71,10 @@ docker run --rm -v "$PWD:/work" -w /work wat2rv-toolchain:local sh -ec '
 
 Módulos con funciones definidas en el mismo archivo. Se admiten `i32`, `f32`, locales, llamadas directas y control estructurado con `if`, `block`, `loop`, `br`, `br_if` y `return`. Se admite hasta un resultado y un export por función y hasta ocho parámetros enteros o flotantes de 32 bits. El backend utiliza ranuras de pila para locales y temporales.
 
-Consulta el [reporte técnico](REPORTE.md) para el diseño y la evidencia y el [guion](DEMO.md) para reproducir la presentación.
+## Recompilar el reporte
+
+Con TeX Live disponible, ejecuta este comando desde la raíz del repositorio.
+
+```sh
+latexmk -pdf -outdir=build/report REPORTE.tex
+```

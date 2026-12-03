@@ -18,7 +18,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-IMAGE = 'wasm-float-rv32:toolchain'
+IMAGE = os.environ.get('WAT2RV_IMAGE', 'wat2rv-toolchain:local')   # built from ./Dockerfile
 PK = '/opt/riscv/riscv-none-elf/bin/pk'
 BUILD = os.path.join(ROOT, 'build', 'tests')
 sys.path.insert(0, ROOT)
