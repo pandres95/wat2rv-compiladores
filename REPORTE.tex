@@ -141,7 +141,9 @@ Las flechas muestran el cambio de \texttt{--no-fold} a \texttt{--fold}. En \text
 
 El compilador cubre un subconjunto de WAT con funciones, variables locales, tipos \texttt{i32} y \texttt{f32}, y control estructurado. El pase encuentra constantes que aparecen juntas dentro de un bloque. Un análisis como el de Wegman y Zadeck podría seguir el valor de una variable a través de asignaciones y saltos para descubrir más casos \cite{wegman}. La igualdad de bits se observó para las entradas probadas en Spike y la versión enlazada de \texttt{libgcc}. Medir tiempo y energía en un nodo IoT requiere ejecutar y medir una aplicación en el dispositivo.
 
-El \href{https://github.com/pandres95/wat2rv-compiladores}{repositorio del proyecto} incluye el compilador, los casos WAT, el Dockerfile y los comandos para reproducir la comparación. Mi contribución como único integrante reúne la definición del alcance, las decisiones de diseño y la preparación de la entrega. La exploración inicial de literatura usó Claude Opus y Consensus. OpenAI Codex asistió en el port a Rust, las pruebas, la búsqueda y verificación de fuentes primarias y la redacción del reporte. El resumen preliminar contemplaba implementar las rutinas numéricas. La versión evaluada las toma de \texttt{libgcc} y concentra el aporte en el compilador y el pase.
+Soy el único integrante. Definí el alcance, tomé las decisiones de diseño y soy responsable del contenido entregado. El resumen preliminar contemplaba implementar las rutinas numéricas. La versión evaluada las toma de \texttt{libgcc}. El \href{https://github.com/pandres95/wat2rv-compiladores}{repositorio} incluye el código, los ejemplos y el Dockerfile.
+
+\textbf{Declaración de uso de IA.} Usé Claude Opus 5.5 y Consensus para explorar literatura y preparar el plan inicial. Usé OpenAI Codex para revisar el prototipo, implementar y revisar partes de la migración a Rust, preparar y ejecutar pruebas, verificar fuentes y redactar y revisar el reporte.
 
 \textbf{Reproducción de la demostración.} Los siguientes comandos se ejecutan desde la raíz del repositorio, después de construir la imagen descrita en el README.
 \begin{verbatim}

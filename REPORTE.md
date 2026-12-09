@@ -60,9 +60,15 @@ Las pruebas se ejecutaron con Rust 1.98.0, xPack GCC 15.2.0 para `rv32im/ilp32` 
 
 El módulo de entrada se limita a un subconjunto escalar de WAT. Las funciones pueden retornar hasta un valor, las llamadas son directas y el emisor admite hasta ocho argumentos. Quedan como trabajo futuro la asignación de registros, la compatibilidad con memoria WebAssembly, `f64` y las conversiones numéricas. Las pruebas se ejecutaron en Spike. Medir tiempo y energía en un nodo IoT requiere ejecutar y medir una aplicación en el dispositivo.
 
-## Contribución y herramientas
+## Contribución
 
-Pablo Andrés Dorado Suárez es el único integrante y es responsable de las decisiones de diseño y de la entrega. La investigación preliminar usó Claude Opus 5.5 y Consensus para explorar literatura y preparar el plan. OpenAI Codex asistió en la revisión del prototipo, el port a Rust, la preparación de pruebas y la redacción técnica. Las referencias siguientes identifican las fuentes técnicas de las afirmaciones del reporte.
+Soy el único integrante. Definí el alcance, tomé las decisiones de diseño y soy responsable del contenido entregado.
+
+## Declaración de uso de IA
+
+Usé Claude Opus 5.5 y Consensus para explorar literatura y preparar el plan inicial. Usé OpenAI Codex para revisar el prototipo, implementar y revisar partes de la migración a Rust, preparar y ejecutar pruebas, verificar fuentes y redactar y revisar el reporte.
+
+## Referencias
 
 - WebAssembly Community Group, [WebAssembly Core Specification](https://webassembly.github.io/spec/core/) y [semántica numérica](https://webassembly.github.io/spec/core/exec/numerics.html).
 - WebAssembly Community Group, [pase `Precompute` de Binaryen 116](https://github.com/WebAssembly/binaryen/blob/version_116/src/passes/Precompute.cpp).
